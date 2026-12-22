@@ -17,7 +17,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from urllib.parse import urlparse, unquote
+from urllib.parse import urljoin, urlparse, unquote
 
 import requests
 import trafilatura
@@ -26,6 +26,8 @@ from bs4 import BeautifulSoup
 from . import config, state
 
 IMG_EXT_RE = re.compile(r"\.(png|jpe?g|gif|webp|svg)$", re.I)
+UNSUB_RE = re.compile(r"odhl[aá][sš]|unsubscri", re.I)
+MAX_REDIRECTS = 10
 
 
 # --- title / blurb hint helpers --------------------------------------------
@@ -102,10 +104,39 @@ def normalize(url: str) -> str:
     return f"{p.scheme}://{p.netloc}{p.path}".rstrip("/")
 
 
+def is_unsubscribe(a_tag) -> bool:
+    """True for the newsletter's unsubscribe link and whatever shares its footer line.
+
+    Never open it: Ecomail unsubscribes on the click alone, with no confirmation.
+    This script used to open every link, and in summer 2026 both lists stopped
+    arriving right after one of their issues went through it.
+    """
+    own = a_tag.get_text(" ", strip=True)
+    around = a_tag.parent.get_text(" ", strip=True) if a_tag.parent else ""
+    return bool(UNSUB_RE.search(own)
+                or (len(around) <= 200 and UNSUB_RE.search(around)))
+
+
+def may_open(url: str) -> bool:
+    host = urlparse(url).netloc.lower()
+    return host.endswith(config.TRACKER_HOST_SUFFIXES + config.ALLOW_HOST_SUFFIXES)
+
+
 def resolve(session, url):
+    """Follow a link to its page, one redirect at a time, opening nothing but the
+    click tracker and skaut.cz. An address elsewhere comes back unopened (no text),
+    so an unsubscribe link that is_unsubscribe() missed still does no harm."""
     try:
-        r = session.get(url, allow_redirects=True, timeout=config.HTTP_TIMEOUT)
-        return r.url, r.text
+        for _ in range(MAX_REDIRECTS):
+            if not may_open(url):
+                return url, None
+            r = session.get(url, allow_redirects=False, timeout=config.HTTP_TIMEOUT)
+            target = session.get_redirect_target(r)
+            if not target:
+                return r.url, r.text
+            url = urljoin(r.url, target)
+        print(f"  ! too many redirects: {url[:60]}...")
+        return None, None
     except requests.RequestException as exc:
         print(f"  ! could not resolve {url[:60]}... ({exc})")
         return None, None
@@ -130,6 +161,9 @@ def fetch(html_path: Path, msgid: str, subject: str) -> list[dict]:
     for a in anchors:
         href = a["href"].strip()
         if href.startswith(("mailto:", "tel:", "#")):
+            continue
+        if is_unsubscribe(a):
+            print(f"  - not opened (unsubscribe): {a.get_text(' ', strip=True)[:60]}")
             continue
 
         if href in resolved_cache:

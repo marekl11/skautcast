@@ -147,6 +147,9 @@ AUDIO_FILTER = "adeclick,loudnorm=I=-16:TP=-1.5:LRA=11"
 # A link counts as an article only if its FINAL (post-redirect) host ends with
 # one of these and it is not blocked below.
 ALLOW_HOST_SUFFIXES = ("skaut.cz",)
+# Click trackers the newsletter wraps its links in. Only these and the hosts above are
+# ever opened, so a link can't do anything on another site (see fetch.resolve).
+TRACKER_HOST_SUFFIXES = ("sparkpostmail.com",)
 BLOCK_HOST_SUFFIXES = (
     "storage.googleapis.com", "fonts.googleapis.com", "google.com",
     "facebook.com", "instagram.com", "youtube.com", "youtu.be",
