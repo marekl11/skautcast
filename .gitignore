@@ -13,6 +13,7 @@ voice_samples/
 
 # Local working data (not published)
 data/inbox/
+data/eml/
 data/articles/
 data/pending.json
 data/_wav/
